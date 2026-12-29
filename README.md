@@ -8,11 +8,11 @@ Simulator 通过 Xcode `simctl` 工作，iOS 真机通过 `devicectl` 发现。�
 ## 启动
 
 ```bash
-cd /Users/admin/adb-device-center
+cd /path/to/adb-device-center
 dart run bin/server.dart
 ```
 
-打开 `http://127.0.0.1:17321`。
+打开 `http://127.0.0.1:17321`（可通过环境变量 `DEVICE_CENTER_PORT` 指定其他回环端口，服务始终仅监听 `127.0.0.1`）。
 
 也可以在 Finder 中双击 `start.command` 启动。
 
@@ -26,11 +26,8 @@ python3 scripts/check.py --browser
 python3 scripts/check.py --browser --fixtures /path/to/fixtures
 ```
 
-检查脚本运行 Dart 分析、独立 Dart 测试、前端 JavaScript 语法检查和 Node
-测试；默认明确跳过浏览器与 SDK fixture 集成测试。测试使用模拟设备。
-可用 `DEVICE_CENTER_DART` 指定 Dart，`DEVICE_CENTER_PLAYWRIGHT` 指定
-Playwright 模块路径，`DEVICE_CENTER_CHROMIUM` 指定已安装的 Chromium
-可执行文件。浏览器测试拦截静态资源与 API，不连接真实设备。
+检查脚本运行 Dart 分析、独立 Dart 测试（包含本地安全与接口集成测试 `test/server_security_test.dart`）、前端 JavaScript 语法检查和 Node 测试（包含 `test/frontend_fixes_test.cjs`）；默认明确跳过浏览器与 SDK fixture 集成测试。测试使用模拟设备。
+可用 `DEVICE_CENTER_DART` 指定 Dart，`DEVICE_CENTER_PORT` 指定监听端口，`DEVICE_CENTER_PLAYWRIGHT` 指定 Playwright 模块路径，`DEVICE_CENTER_CHROMIUM` 指定已安装的 Chromium 可执行文件。浏览器测试拦截静态资源与 API，不连接真实设备。
 
 服务入口是 `bin/server.dart`，HTTP 路由、设备、应用、日志、文件和录屏
 按 `server_*.dart` 拆为同一 Dart library 的 part；独立的
@@ -39,9 +36,10 @@ Playwright 模块路径，`DEVICE_CENTER_CHROMIUM` 指定已安装的 Chromium
 
 前端 `core.js` 提供共享状态与请求管理，`device-tools.js`、`files.js`、
 `logs.js`、`app-data.js` 提供功能，`app.js` 负责页面初始化和导航。
-加载顺序由 `public/index.html` 固定。内存、偏好设置、文件目录和硬件查询
-绑定目标及请求版本，切换目标或再次读取时旧响应失效；已开始的文件推送
-仍使用原批次的目标设备。
+加载顺序由 `public/index.html` 固定。内存、偏好设置、文件目录、硬件查询、
+剪贴板、设备时间、快捷设备操作、充电常亮、崩溃恢复、日志快照和 Deep Link
+均绑定目标及请求版本，切换目标或再次读取时取消/丢弃旧响应，刷新设备也不会
+强行切离当前工具页；已开始的文件推送仍使用原批次的目标设备。
 
 普通命令超时会终止本次子进程，并返回退出码 124；这不表示已经执行的设备
 操作被回滚。文件上传按实际字节限制为 1 GiB，空闲 30 秒或总时长超过
@@ -124,7 +122,11 @@ git update-index --chmod=+x start.command
 iOS Simulator 安装支持 Mac 本地 `.app` 目录，或上传包含单个 `.app` 的
 ZIP。普通 iPhone `.ipa` 不能安装到 Simulator。
 
-所有执行命令由服务端白名单生成，前端无法提交任意 Shell 命令。
+所有执行命令由服务端白名单生成，前端无法提交任意 Shell 命令；需要经由
+`adb shell` 传递的动态参数统一使用 POSIX 单引号转义。全部写操作 `/api/*`
+接口强制校验回环 `Host`、`Origin`、`Sec-Fetch-Site`，JSON `POST` 接口要求
+`Content-Type: application/json`；静态资源严格限制在 `public/` 目录内并拦截
+目录穿越和符号链接逃逸。
 
 ## 顶部操作栏
 
@@ -170,7 +172,7 @@ node --test test/app_permissions_ui_test.cjs
 
 左侧「USB / 无线连接」支持 Android 11+ 官方无线调试。手机与电脑连接同一局域网，在手机「开发者选项 → 无线调试 → 使用配对码配对设备」中取得配对地址与 6 位码；配对后使用无线调试主页显示的连接地址连接。两种端口不同，重新开启无线调试后端口可能变化。配对码不保存，成功连接的地址保存在本机浏览器中，可一键重连；也可扫描 mDNS 自动发现地址。当前地址输入支持 IPv4 和主机名。
 
-USB 仍可直接使用：插入数据线并授权调试，刷新连接后选择「使用 USB」。同一设备在可读取硬件序列号时会合并展示 USB/无线选项；无法确认身份时保留独立条目。每次操作使用当前选中的连接，切换会停止旧日志订阅，已运行的传输和投屏保持原连接；需要时停止旧窗口并在新连接启动。断开按钮只断开指定无线地址，不改变 USB 调试或关闭 ADB 服务。地址不可用时不会自动切换到其他设备。
+USB 仍可直接使用：插入数据线并授权调试，刷新连接后选择「使用 USB」。同一设备在可读取硬件序列号时会合并展示 USB/无线选项；无法确认身份时保留独立条目。每次操作使用当前选中的连接，切换会停止旧日志订阅，已运行的传输和投屏保持原连接；需要时停止旧窗口并在新连接启动。断开按钮只断开指定无线地址，不改变 USB 调试或关闭 ADB 服务。当前会话中手动选定或断开后不会自动切换到其他设备；新打开页面时若上次保存的地址已离线，会自动回退选中当前在线设备。
 
 测试：`dart run test/wireless_adb_test.dart`、`node --check public/wireless.js`。
 
@@ -203,9 +205,9 @@ node --test test/apk_comparison_test.cjs
 
 Mac 需安装 scrcpy 2.0 或更新版本：`brew install scrcpy`。已安装旧版本时使用 `brew upgrade scrcpy`。服务自动检测 PATH、`/opt/homebrew/bin`、`/usr/local/bin`，并复用当前 ADB 工具。
 
-未安装时，投屏页面提供「安装 scrcpy」按钮，通过本机 Homebrew 安装并显示日志。安装完成后自动检测，失败可重试。未安装 Homebrew 时会显示官网入口和操作提示。安装在后台进行，刷新网页不会重复启动；正常退出本地服务会等待安装完成。
+未安装时，投屏页面提供「安装 scrcpy」按钮，通过本机 Homebrew 安装并显示日志。安装完成后自动检测，失败可重试。未安装 Homebrew 时会显示官网入口和操作提示。安装在后台进行，刷新网页不会重复启动；正常退出本地服务会短暂等待安装收尾（最多 5 秒），并清理活跃的投屏、录屏及复现记录。
 
-选择在线 Android 设备，进入「应用调试 → 设备操控 → 屏幕投屏」，点击「启动投屏」。画面显示在独立窗口中。支持流畅、均衡、清晰和自定义画质，默认均衡、允许控制、不传输声音、不修改手机屏幕状态。声音转发要求 Android 11+；仅观看模式不能开启保持唤醒或关闭实体屏幕。
+选择在线 Android 设备，进入「设备操控 → 屏幕投屏」，点击「启动投屏」。画面显示在独立窗口中。支持流畅、均衡、清晰和自定义画质，默认均衡、允许控制、不传输声音、不修改手机屏幕状态。声音转发要求 Android 11+；仅观看模式不能开启保持唤醒或关闭实体屏幕。
 
 每台设备最多一个本项目管理的窗口。切换设备、刷新或关闭网页不会结束投屏；关闭投屏窗口、点击停止或正常退出本地服务会结束相应会话。断线或编码失败后可展开运行日志排查，重连后手动启动。服务异常崩溃或被强制结束时可能需手动关闭遗留窗口。
 
@@ -224,7 +226,7 @@ node --test test/file_push_test.cjs
 
 投屏自动化测试使用临时模拟进程，覆盖启动、重复启动、关闭、多设备隔离、取消启动、失败日志、参数校验和服务清理；不操作真实手机。
 
-选择左侧 Android 设备后，进入「应用调试 → 系统与文件 → 文件推送与下载」，选择一个或多个文件，再点击「推送到设备」；也可以将文件拖到页面任意位置直接推送。默认保存至公共下载目录 `/sdcard/Download`，同名文件会覆盖，单文件最大 1 GiB。传输面板可修改目标目录，逐个显示推送结果；传输过程中切换设备不会改变当前批次的目标。不支持直接拖入文件夹，可先压缩后推送。
+选择左侧 Android 设备后，进入「系统与文件 → 文件推送与下载」，选择一个或多个文件，再点击「推送到设备」；也可以将文件拖到页面任意位置直接推送。默认保存至公共下载目录 `/sdcard/Download`，同名文件会覆盖，单文件最大 1 GiB。传输面板可修改目标目录，逐个显示推送结果；传输过程中切换设备不会改变当前批次的目标。不支持直接拖入文件夹，可先压缩后推送。
 
 文件传输允许访问 Android 真机与模拟器共享外部存储的 `/sdcard` 与
 `/storage/emulated/0`，但不允许读取或写入 `/data`、`/system` 等系统路径。
